@@ -2,10 +2,10 @@ import time
 from flask import Flask, jsonify
 
 from gmail_service import fetch_candidate_emails
-from importance import is_important_email, build_whatsapp_summary
+from importance import evaluate_email, build_whatsapp_summary
 from whatsapp_service import send_whatsapp_message
 from state import ensure_runtime, write_state, read_sent_ids, add_sent_id
-from config import CHECK_INTERVAL_SECONDS
+from config import CHECK_INTERVAL_SECONDS, SKIPPED_EMAILS_FILE
 
 app = Flask(__name__)
 ensure_runtime()
@@ -13,6 +13,7 @@ ensure_runtime()
 
 def process_once():
     sent_ids = read_sent_ids()
+    skipped_ids = read_sent_ids(SKIPPED_EMAILS_FILE)
     write_state("working", "Lendo emails")
     import time
     time.sleep(5)
@@ -21,10 +22,13 @@ def process_once():
 
     important_new = []
     for email in emails:
-        if email["id"] in sent_ids:
+        if email["id"] in sent_ids or email["id"] in skipped_ids:
             continue
-        if is_important_email(email):
-            important_new.append(email)
+        resumo = evaluate_email(email)
+        if resumo is None:
+            add_sent_id(email["id"], SKIPPED_EMAILS_FILE)
+            continue
+        important_new.append((email, resumo))
 
     if not important_new:
         write_state("idle", "Nenhum email importante novo")
@@ -34,8 +38,8 @@ def process_once():
     time.sleep(5)
     
     sent_count = 0
-    for email in important_new:
-        text = build_whatsapp_summary(email)
+    for email, resumo in important_new:
+        text = build_whatsapp_summary(email, resumo)
         send_whatsapp_message(text)
         add_sent_id(email["id"])
         sent_count += 1
