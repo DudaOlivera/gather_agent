@@ -19,3 +19,7 @@ node_modules/
 # runtime
 backend/runtime/*.json
 !backend/runtime/.gitkeep
+# whatsapp-web: a sessão dá acesso total à conta do WhatsApp
+whatsapp-web/.wwebjs_auth/
+whatsapp-web/.wwebjs_cache/
+whatsapp-web/qr.png

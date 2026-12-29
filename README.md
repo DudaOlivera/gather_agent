@@ -1,11 +1,12 @@
 # Gather Agent
 
-Agente que lê seus emails no Gmail, identifica os importantes, analisa cada um com um LLM local (Ollama) e envia o resumo por WhatsApp. Um bot no [Gather Town](https://www.gather.town/) mostra o que o agente está fazendo: ele caminha do sofá até a lousa quando está trabalhando e volta quando termina.
+Agente que lê seus emails no Gmail, identifica os importantes, analisa cada um com um LLM local (Ollama) e envia o resumo por Telegram ou WhatsApp. Um bot no [Gather Town](https://www.gather.town/) mostra o que o agente está fazendo: ele caminha do sofá até a lousa quando está trabalhando e volta quando termina.
 
 ## Como funciona
 
 ```
-Gmail ──► backend (Flask) ──► Ollama (análise) ──► Twilio (WhatsApp)
+Gmail ──► backend (Flask) ──► Ollama (análise) ──► whatsapp-web (Node) ──► WhatsApp
+                                                   (ou Telegram, CallMeBot, Twilio)
               │
               └─► runtime/state.json ──► gather-bot (Node) ──► Gather Town
 ```
@@ -20,8 +21,9 @@ Gmail ──► backend (Flask) ──► Ollama (análise) ──► Twilio (Wh
 ## Estrutura
 
 ```
-backend/       API Flask, integração com Gmail, Ollama e Twilio
+backend/       API Flask, integração com Gmail, Ollama e envio (Telegram, CallMeBot ou Twilio)
 gather-bot/    Bot Node.js que representa o estado no Gather Town
+whatsapp-web/  Serviço Node.js que envia as mensagens pelo WhatsApp Web
 ```
 
 ## Requisitos
@@ -30,7 +32,7 @@ gather-bot/    Bot Node.js que representa o estado no Gather Town
 - Node.js 18+
 - Projeto no Google Cloud com a Gmail API ativada e um `credentials.json` (OAuth, app desktop)
 - [Ollama](https://ollama.com) instalado, com um modelo baixado (ex.: `ollama pull llama3.2`). Opcional: sem ele, valem só as regras
-- Conta Twilio com WhatsApp (sandbox serve para testar)
+- Um canal de envio: WhatsApp Web (grátis, não oficial), bot do Telegram (grátis), [CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/) (grátis, WhatsApp) ou conta Twilio paga (veja [Envio das mensagens](#envio-das-mensagens))
 - Espaço no Gather Town e API key
 
 ## Instalação
@@ -49,6 +51,12 @@ Preencha o `.env`:
 
 | Variável | Descrição | Padrão |
 |---|---|---|
+| `WHATSAPP_PROVIDER` | Canal de envio: `whatsappweb`, `telegram`, `callmebot` ou `twilio` | `twilio` |
+| `WHATSAPP_WEB_URL` | Endereço do serviço `whatsapp-web` | `http://127.0.0.1:3001` |
+| `TELEGRAM_BOT_TOKEN` | Token do bot, dado pelo @BotFather | |
+| `TELEGRAM_CHAT_ID` | ID da sua conversa com o bot | |
+| `CALLMEBOT_PHONE` | Seu número com DDI, ex. `+5511999999999` | |
+| `CALLMEBOT_APIKEY` | API key recebida do CallMeBot | |
 | `TWILIO_ACCOUNT_SID` | SID da conta Twilio | |
 | `TWILIO_AUTH_TOKEN` | Token da Twilio | |
 | `TWILIO_WHATSAPP_FROM` | Número de origem | `whatsapp:+14155238886` |
@@ -84,7 +92,47 @@ cp .env.example .env
 
 As posições do sofá e da lousa estão fixas no topo de `bot.js`. Ajuste-as ao seu mapa.
 
+## Envio das mensagens
+
+O canal é escolhido em `WHATSAPP_PROVIDER`. O nome da variável ficou do tempo em que só havia WhatsApp.
+
+**WhatsApp Web (`whatsappweb`).** Grátis. O serviço `whatsapp-web/` usa a biblioteca [whatsapp-web.js](https://wwebjs.dev), que controla um WhatsApp Web num Chromium invisível.
+
+> Não é uma API oficial e vai contra os termos do WhatsApp: o número pode ser bloqueado. Para reduzir o risco, conecte um **número secundário** e mande os alertas para o seu número principal. O serviço só envia para o número fixo em `WHATSAPP_TO` e espera 3 s entre mensagens.
+
+```bash
+cd whatsapp-web
+npm install
+cp .env.example .env   # WHATSAPP_TO=5511999999999 (quem recebe os alertas)
+npm start
+```
+
+Na primeira vez, o terminal mostra um QR code (também salvo em `whatsapp-web/qr.png`). No celular do número que vai **enviar**, abra WhatsApp > Aparelhos conectados > Conectar um aparelho e escaneie. A sessão fica em `whatsapp-web/.wwebjs_auth/` e as próximas execuções não pedem QR. Essa pasta dá acesso total à conta: não compartilhe nem versione.
+
+`GET http://127.0.0.1:3001/health` mostra se o WhatsApp está conectado (`"ready": true`).
+
+**Telegram.** Grátis, oficial e sem limite prático para uso pessoal.
+
+1. No Telegram, abra o [@BotFather](https://t.me/BotFather), mande `/newbot` e escolha nome e usuário do bot.
+2. Copie o token que ele devolve para `TELEGRAM_BOT_TOKEN`.
+3. Abra a conversa com o seu bot e mande qualquer mensagem.
+4. Acesse `https://api.telegram.org/bot<TOKEN>/getUpdates` e copie o número em `"chat":{"id":...}` para `TELEGRAM_CHAT_ID`.
+
+Se a formatação em negrito falhar por causa de `*` ou `_` no assunto do email, a mensagem é reenviada como texto puro.
+
+**CallMeBot (WhatsApp).** Grátis, envia mensagens só para o seu próprio número. Às vezes o serviço fica lotado e não aceita cadastros novos por alguns dias.
+
+1. Abra a [página da API](https://www.callmebot.com/blog/free-api-whatsapp-messages/) e adicione o número do bot que aparece lá aos seus contatos. O número muda de tempos em tempos.
+2. Mande pelo WhatsApp a mensagem `I allow callmebot to send me messages` para esse contato.
+3. O bot responde com a sua API key. Preencha `CALLMEBOT_PHONE` e `CALLMEBOT_APIKEY` no `.env`.
+
+O CallMeBot é um serviço gratuito de terceiros, sem garantia de disponibilidade.
+
+**Twilio.** A conta trial não serve: no fluxo de teste do WhatsApp ela só aceita templates prontos do Twilio (`ContentSid`) e recusa o texto do agente com o erro `21654`. É preciso fazer upgrade da conta. Mesmo assim, o WhatsApp só aceita texto livre se você tiver mandado mensagem ao número nas últimas 24 horas.
+
 ## Uso
+
+Inicie os três processos, cada um no seu terminal: `whatsapp-web` (se usar esse canal), `gather-bot` e o backend.
 
 Backend:
 
@@ -113,6 +161,8 @@ npm start
 - Rotas e tempos da animação: `gather-bot/bot.js`.
 
 ## Segurança
+
+O backend lê o `.env` só ao iniciar. Depois de editá-lo, reinicie o `python app.py`.
 
 Não versione `.env`, `credentials.json`, `token.json` nem `backend/runtime/*.json`. Todos estão no `.gitignore`.
 

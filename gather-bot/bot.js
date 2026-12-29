@@ -1,6 +1,10 @@
 import fs from "fs";
 import dotenv from "dotenv";
+import WebSocket from "isomorphic-ws";
 import { Game } from "@gathertown/gather-game-client";
+
+// O cliente do Gather espera um WebSocket global (ausente no Node).
+global.WebSocket = WebSocket;
 
 dotenv.config();
 
