@@ -17,7 +17,7 @@ def ensure_runtime():
 
 
 def write_state(status: str, detail: str):
-    ensure_runtime()
+    os.makedirs(RUNTIME_DIR, exist_ok=True)
     payload = {
         "status": status,
         "detail": detail,
