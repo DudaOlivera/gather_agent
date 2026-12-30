@@ -1,5 +1,5 @@
 from ai_summary import summarize_email
-from config import OLLAMA_ENABLED
+from config import OLLAMA_ENABLED, EXTRA_KEYWORDS
 from ollama_service import analyze_email, OllamaError
 
 IMPORTANT_SENDERS = {
@@ -38,7 +38,7 @@ def is_important_email(email_data: dict) -> bool:
         return True
 
     text = f"{subject} {snippet}"
-    if any(word in text for word in IMPORTANT_KEYWORDS):
+    if any(word in text for word in IMPORTANT_KEYWORDS + EXTRA_KEYWORDS):
         return True
 
     return False

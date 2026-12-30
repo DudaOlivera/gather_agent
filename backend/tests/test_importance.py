@@ -87,3 +87,10 @@ def test_ollama_disabled_uses_rules(monkeypatch):
 def test_whatsapp_message():
     msg = importance.build_whatsapp_summary(email(subject="Assunto X"), "RESUMO")
     assert "Assunto X" in msg and "RESUMO" in msg
+
+
+def test_rules_extra_keywords(monkeypatch):
+    monkeypatch.setattr(importance, "EXTRA_KEYWORDS", ["conta de luz"])
+    assert importance.is_important_email(email(subject="Sua conta de luz chegou"))
+    monkeypatch.setattr(importance, "EXTRA_KEYWORDS", [])
+    assert not importance.is_important_email(email(subject="Sua conta de luz chegou"))

@@ -63,8 +63,10 @@ Preencha o `.env`:
 | `TWILIO_WHATSAPP_TO` | Seu número, ex. `whatsapp:+5511999999999` | |
 | `GMAIL_CREDENTIALS_FILE` | Arquivo OAuth do Google | `credentials.json` |
 | `GMAIL_TOKEN_FILE` | Token gerado após o login | `token.json` |
-| `CHECK_QUERY` | Busca do Gmail | `newer_than:1d in:inbox -category:promotions -category:social` |
+| `CHECK_QUERY` | Busca do Gmail | `newer_than:1d in:inbox -category:promotions` |
 | `CHECK_INTERVAL_SECONDS` | Intervalo do modo loop | `120` |
+| `EXTRA_KEYWORDS` | Palavras extras que contam como importantes no filtro de regras, separadas por vírgula. Ex.: `boleto,conta de luz,vencimento` | vazio |
+| `ANALYSIS_CONTEXT` | Texto extra com as suas preferências para o Ollama. Ex.: `Contas a pagar são important=true. Destaque o valor e o vencimento.` | vazio |
 | `OLLAMA_ENABLED` | `false` desativa o LLM e usa só as regras | `true` |
 | `OLLAMA_URL` | Endereço do servidor Ollama | `http://localhost:11434` |
 | `OLLAMA_MODEL` | Modelo usado na análise | `llama3.2` |
@@ -90,7 +92,13 @@ cp .env.example .env
 | `BOT_NAME` | Nome exibido do bot |
 | `STATE_FILE` | Caminho do `state.json` do backend (padrão `../backend/runtime/state.json`) |
 
-As posições do sofá e da lousa estão fixas no topo de `bot.js`. Ajuste-as ao seu mapa.
+| `GATHER_HOME` | Descanso, `x,y,direção` (padrão `28,22,down`, cadeira das mesas grandes) |
+| `GATHER_BOARD` | Em frente à lousa da sala de reunião (padrão `38,18,up`) |
+| `GATHER_SEAT` | Assento depois da lousa (padrão `38,19,down`, cabeceira da mesa de reunião) |
+
+Quando o backend começa a trabalhar (`working` ou `sending`), o bot anda das mesas grandes até a lousa, fica alguns segundos virado para ela e senta na cabeceira da mesa de reunião. Quando o backend termina ou dá erro, ele volta para as mesas grandes. Se o backend terminar antes de ele chegar à lousa, ele completa a ida e a pausa antes de voltar.
+
+O caminho é calculado pelo mapa de colisões do Gather, desviando de paredes e móveis. Se uma posição configurada for parede ou móvel, o bot avisa no log e teleporta direto.
 
 ## Envio das mensagens
 
@@ -155,10 +163,10 @@ npm start
 
 ## Personalização
 
-- Remetentes importantes e palavras-chave: `backend/importance.py`.
+- Remetentes importantes e palavras-chave fixas: `backend/importance.py`. Preferências pessoais, sem mexer no código: `EXTRA_KEYWORDS` e `ANALYSIS_CONTEXT` no `backend/.env`.
 - Regras do resumo de fallback: `backend/ai_summary.py`.
 - Instruções e campos da análise do LLM: `backend/ollama_service.py`.
-- Rotas e tempos da animação: `gather-bot/bot.js`.
+- Posições do bot: `GATHER_HOME`, `GATHER_BOARD` e `GATHER_SEAT` no `gather-bot/.env`. Velocidade e pausa na lousa: `gather-bot/bot.js`.
 
 ## Segurança
 

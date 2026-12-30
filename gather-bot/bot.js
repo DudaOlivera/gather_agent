@@ -20,54 +20,54 @@ if (!SPACE_ID || !API_KEY || !MAP_ID) {
   process.exit(1);
 }
 
-const game = new Game(
-  SPACE_ID,
-  () => Promise.resolve({ apiKey: API_KEY }),
-);
-
 // =========================
 // POSIÇÕES
 // =========================
 
-// sofá
-const HOME = { x: 30, y: 22 };
+// Lê "x,y" ou "x,y,direção" do .env (direção: up, down, left, right).
+function parseSpot(value, fallback) {
+  const match = /^\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*(up|down|left|right)\s*)?$/i.exec(value || "");
+  if (!match) return fallback;
+  return {
+    x: Number(match[1]),
+    y: Number(match[2]),
+    facing: (match[3] || fallback.facing).toLowerCase(),
+  };
+}
 
-// lousa
-const BOARD = { x: 32, y: 21 };
+// Descanso: cadeira das mesas grandes. Lousa: em frente a ela, na sala de reunião.
+// Assento: cabeceira da mesa de reunião, onde senta depois da lousa.
+const HOME = parseSpot(process.env.GATHER_HOME, { x: 28, y: 22, facing: "down" });
+const BOARD = parseSpot(process.env.GATHER_BOARD, { x: 38, y: 18, facing: "up" });
+const SEAT = parseSpot(process.env.GATHER_SEAT, { x: 38, y: 19, facing: "down" });
 
-// rota sofá -> lousa
-const TO_BOARD_ROUTE = [
-  { x: 30, y: 22 },
-  { x: 31, y: 22 },
-  { x: 32, y: 22 },
-  { x: 32, y: 21 },
-];
-
-// rota lousa -> sofá
-const TO_HOME_ROUTE = [
-  { x: 32, y: 21 },
-  { x: 32, y: 22 },
-  { x: 31, y: 22 },
-  { x: 30, y: 22 },
-];
+// Direções de movimento do Gather e o deslocamento de cada uma.
+// O servidor ignora a direção do teleport, então o bot anda com move(),
+// que anima a caminhada e deixa a personagem virada para onde andou.
+const MOVE = { left: 0, right: 1, up: 2, down: 3 };
+const DELTA = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 // tempos
-const TICK_MS = 1800;
-const PAUSE_AT_BOARD_TICKS = 5;
-const PAUSE_AT_HOME_TICKS = 2;
+const TICK_MS = 1800; // leitura do state.json
+const STEP_MS = 300; // um quadrado por passo ao andar
+const BOARD_PAUSE_MS = 6000; // tempo parada na lousa antes de sentar
 
 // =========================
 // CONTROLE
 // =========================
 
-let npcEntered = false;
-let currentStatus = "idle";
-let currentDetail = "";
+const game = new Game(SPACE_ID, () => Promise.resolve({ apiKey: API_KEY }));
 
-let mode = "idle"; // idle | goingToBoard | atBoard | goingHome | atHome
-let routeIndex = 0;
-let pauseTicks = 0;
-let boardFacingDone = false;
+let npcEntered = false;
+let currentStatus = null;
+let currentDetail = null;
+
+let position = { x: HOME.x, y: HOME.y };
+let goal = "home"; // home | board | seat
+let walkTimer = null;
+let pauseTimer = null;
+let visitingBoard = false; // ida à lousa em andamento: termina antes de voltar
+let backendWorking = false;
 
 function readState() {
   try {
@@ -82,18 +82,150 @@ function readState() {
 function safeTeleport(point) {
   try {
     game.teleport(MAP_ID, point.x, point.y);
-    console.log(`Teleportando para: ${point.x}, ${point.y}`);
+    position = { x: point.x, y: point.y };
   } catch (error) {
     console.log("Erro ao teleportar:", error.message);
   }
 }
 
-function goHomeNow() {
-  safeTeleport(HOME);
-  mode = "idle";
-  routeIndex = 0;
-  pauseTicks = 0;
-  boardFacingDone = false;
+function safeMove(dir) {
+  try {
+    game.move(MOVE[dir]);
+  } catch (error) {
+    console.log("Erro ao mover:", error.message);
+  }
+}
+
+// Posição real do NPC, segundo o servidor.
+function syncPosition() {
+  const me = game.getMyPlayer?.();
+  if (me && me.map === MAP_ID) position = { x: me.x, y: me.y };
+}
+
+function isBlocked(x, y) {
+  const map = game.partialMaps?.[MAP_ID];
+  const [width, height] = map?.dimensions || [0, 0];
+  if (x < 0 || y < 0 || x >= width || y >= height) return true;
+  return Boolean(map?.collisions?.[y]?.[x]);
+}
+
+// Caminho mais curto (busca em largura) desviando de paredes e móveis.
+// Devolve os quadrados até o destino, sem incluir o ponto de partida.
+function findPath(from, to) {
+  const map = game.partialMaps?.[MAP_ID];
+  if (!map?.collisions) return [to];
+  if (isBlocked(to.x, to.y)) {
+    console.log(`Atenção: ${to.x},${to.y} é parede ou móvel no mapa. Teleportando direto.`);
+    return [to];
+  }
+
+  const key = (p) => `${p.x},${p.y}`;
+  const cameFrom = new Map([[key(from), null]]);
+  const queue = [from];
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (current.x === to.x && current.y === to.y) {
+      const path = [];
+      for (let p = current; p && key(p) !== key(from); p = cameFrom.get(key(p))) path.unshift(p);
+      return path;
+    }
+    for (const [dx, dy] of Object.values(DELTA)) {
+      const next = { x: current.x + dx, y: current.y + dy };
+      if (!cameFrom.has(key(next)) && !isBlocked(next.x, next.y)) {
+        cameFrom.set(key(next), current);
+        queue.push(next);
+      }
+    }
+  }
+
+  console.log(`Sem caminho até ${to.x},${to.y}. Teleportando direto.`);
+  return [to];
+}
+
+function directionOf(from, to) {
+  if (to.x > from.x) return "right";
+  if (to.x < from.x) return "left";
+  if (to.y < from.y) return "up";
+  return "down";
+}
+
+function stopWalking() {
+  clearInterval(walkTimer);
+  clearTimeout(walkTimer);
+  walkTimer = null;
+}
+
+// Vira para `dir` sem sair do lugar. Com bloqueio à frente, move() só vira.
+// Com chão livre, recua um quadrado e dá o último passo andando.
+function face(dir) {
+  const [dx, dy] = DELTA[dir];
+  if (isBlocked(position.x + dx, position.y + dy)) {
+    safeMove(dir);
+    return;
+  }
+  const behind = { x: position.x - dx, y: position.y - dy };
+  if (isBlocked(behind.x, behind.y)) return;
+  const spot = { ...position };
+  safeTeleport(behind);
+  walkTimer = setTimeout(() => {
+    safeMove(dir);
+    position = spot;
+  }, STEP_MS);
+}
+
+// Anda até `spot`, um quadrado por vez, vira para spot.facing e chama onArrive.
+function walkTo(spot, label, onArrive) {
+  stopWalking();
+  syncPosition();
+  const path = findPath(position, spot);
+  console.log(`Indo para ${label} (${spot.x},${spot.y}) em ${path.length} passo(s)`);
+
+  let lastDir = null;
+  walkTimer = setInterval(() => {
+    const next = path.shift();
+    if (!next) {
+      stopWalking();
+      if (lastDir !== spot.facing) face(spot.facing);
+      console.log(`Chegou: ${label}`);
+      onArrive?.();
+      return;
+    }
+    if (Math.abs(next.x - position.x) + Math.abs(next.y - position.y) === 1) {
+      lastDir = directionOf(position, next);
+      safeMove(lastDir);
+      position = next;
+    } else {
+      // Fora de alcance de um passo (ex.: sem mapa de colisões): teleporta.
+      safeTeleport(next);
+      lastDir = null;
+    }
+  }, STEP_MS);
+}
+
+function goHome() {
+  if (goal === "home") return;
+  goal = "home";
+  clearTimeout(pauseTimer);
+  walkTo(HOME, "mesa grande");
+}
+
+// Lousa e, depois de uma pausa, o assento. Se o backend já terminou, volta para casa.
+function goToBoard() {
+  if (goal !== "home") return;
+  goal = "board";
+  visitingBoard = true;
+  walkTo(BOARD, "lousa", () => {
+    pauseTimer = setTimeout(() => {
+      visitingBoard = false;
+      if (backendWorking) {
+        goal = "seat";
+        walkTo(SEAT, "assento da mesa de reunião");
+      } else {
+        goHome();
+      }
+    }, BOARD_PAUSE_MS);
+  });
 }
 
 function setBotVisual(status, detail = "") {
@@ -112,8 +244,11 @@ function setBotVisual(status, detail = "") {
       : status === "sending"
       ? "📤 Enviando WhatsApp..."
       : status === "error"
-      ? "❌ Erro"
+      ? "❌ Erro ao processar"
       : "✅ Aguardando";
+
+  // O detalhe técnico do erro fica só no log, não aparece no Gather.
+  const shownDetail = status === "error" ? "" : detail;
 
   try {
     if (typeof game.setName === "function") {
@@ -121,97 +256,13 @@ function setBotVisual(status, detail = "") {
     }
 
     if (typeof game.setTextStatus === "function") {
-      game.setTextStatus(detail ? `${statusText} ${detail}` : statusText);
+      game.setTextStatus(shownDetail ? `${statusText} ${shownDetail}` : statusText);
     }
   } catch (error) {
     console.log("Não consegui atualizar visual:", error.message);
   }
 
   console.log("Visual:", displayName, "|", statusText, "|", detail);
-}
-
-function startWorkCycle() {
-  if (mode === "idle") {
-    mode = "goingToBoard";
-    routeIndex = 0;
-    pauseTicks = 0;
-    boardFacingDone = false;
-    console.log("Iniciando ciclo: sofá -> lousa");
-  }
-}
-
-function faceBoard() {
-  try {
-    console.log("Tentando virar para a lousa...");
-
-    // A LOUSA ESTÁ NA DIREITA
-    game.move("down");
-  } catch (error) {
-    console.log("Erro ao virar para a lousa:", error.message);
-  }
-}
-
-function advanceWorkCycle() {
-  if (mode === "goingToBoard") {
-    const point = TO_BOARD_ROUTE[routeIndex];
-    safeTeleport(point);
-    routeIndex += 1;
-
-    if (routeIndex >= TO_BOARD_ROUTE.length) {
-      mode = "atBoard";
-      pauseTicks = PAUSE_AT_BOARD_TICKS;
-      routeIndex = 0;
-      boardFacingDone = false;
-      console.log("Chegou na lousa. Pausando...");
-    }
-    return;
-  }
-
-  if (mode === "atBoard") {
-    // mantém virada para a lousa enquanto está parada lá
-    faceBoard();
-
-    if (!boardFacingDone) {
-      boardFacingDone = true;
-    }
-
-    console.log(`Na lousa... (${pauseTicks})`);
-    pauseTicks -= 1;
-
-    if (pauseTicks <= 0) {
-      mode = "goingHome";
-      routeIndex = 0;
-      boardFacingDone = false;
-      console.log("Saindo da lousa -> sofá");
-    }
-    return;
-  }
-
-  if (mode === "goingHome") {
-    const point = TO_HOME_ROUTE[routeIndex];
-    safeTeleport(point);
-    routeIndex += 1;
-
-    if (routeIndex >= TO_HOME_ROUTE.length) {
-      mode = "atHome";
-      pauseTicks = PAUSE_AT_HOME_TICKS;
-      routeIndex = 0;
-      console.log("Chegou no sofá. Pausando...");
-    }
-    return;
-  }
-
-  if (mode === "atHome") {
-    console.log(`No sofá... (${pauseTicks})`);
-    pauseTicks -= 1;
-
-    if (pauseTicks <= 0) {
-      mode = "goingToBoard";
-      routeIndex = 0;
-      boardFacingDone = false;
-      console.log("Voltando ao ciclo: sofá -> lousa");
-    }
-  }
 }
 
 game.subscribeToConnection((connected) => {
@@ -230,7 +281,11 @@ game.subscribeToConnection((connected) => {
     });
 
     setTimeout(() => {
-      goHomeNow();
+      safeTeleport(HOME);
+      setTimeout(() => face(HOME.facing), STEP_MS);
+      console.log(
+        `Mesa grande (${HOME.x},${HOME.y}) | lousa (${BOARD.x},${BOARD.y}) | assento (${SEAT.x},${SEAT.y})`
+      );
       console.log("Monitorando estado do backend...");
 
       setInterval(() => {
@@ -238,32 +293,18 @@ game.subscribeToConnection((connected) => {
         const status = state.status || "idle";
         const detail = state.detail || "";
 
-        const changed = status !== currentStatus || detail !== currentDetail;
-        currentStatus = status;
-        currentDetail = detail;
-
-        if (changed) {
+        if (status !== currentStatus || detail !== currentDetail) {
+          currentStatus = status;
+          currentDetail = detail;
           console.log("Estado atual:", status, "-", detail);
           setBotVisual(status, detail);
         }
 
-        if (status === "working" || status === "sending") {
-          startWorkCycle();
-          advanceWorkCycle();
-          return;
-        }
-
-        if (status === "idle") {
-          if (mode !== "idle") {
-            console.log("Backend idle. Voltando para o sofá.");
-            goHomeNow();
-          }
-          return;
-        }
-
-        if (status === "error") {
-          console.log("Backend em erro. Voltando para o sofá.");
-          goHomeNow();
+        backendWorking = status === "working" || status === "sending";
+        if (backendWorking) {
+          goToBoard();
+        } else if (!visitingBoard) {
+          goHome();
         }
       }, TICK_MS);
     }, 3000);
