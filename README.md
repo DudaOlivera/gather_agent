@@ -1,6 +1,16 @@
 # Gather Agent
 
-Agente que lê seus emails no Gmail, identifica os importantes, analisa cada um com um LLM local (Ollama) e envia o resumo por Telegram ou WhatsApp. Um bot no [Gather Town](https://www.gather.town/) mostra o que o agente está fazendo: ele caminha do sofá até a lousa quando está trabalhando e volta quando termina.
+Agente que lê seus emails no Gmail, identifica os importantes, analisa cada um com um LLM local (Ollama) e envia o resumo por Telegram ou WhatsApp. Um bot no [Gather Town](https://www.gather.town/) mostra o que o agente está fazendo: enquanto o agente trabalha, a personagem anda das mesas grandes até a lousa da sala de reunião e senta; quando termina, ela volta.
+
+## Demonstração
+
+![A Agente IA sai das mesas grandes, vai até a lousa da sala de reunião, senta e volta quando termina](docs/demo-gather.gif)
+
+*GIF acelerado em 2×. [Vídeo completo, 41 s](docs/demo-gather.mp4).*
+
+Resultado no WhatsApp, com resumo, prioridade, ações e prazo de cada email:
+
+![Duas mensagens do agente no WhatsApp: aluguel e conta de luz, ambas com prioridade alta](docs/whatsapp.png)
 
 ## Como funciona
 

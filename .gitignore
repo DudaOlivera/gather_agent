@@ -23,3 +23,8 @@ backend/runtime/*.json
 whatsapp-web/.wwebjs_auth/
 whatsapp-web/.wwebjs_cache/
 whatsapp-web/qr.png
+
+# gravações de tela originais (as versões leves ficam em docs/)
+Screencast*
+*.webm
+Screenshot from *
