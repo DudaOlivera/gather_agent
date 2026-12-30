@@ -3,20 +3,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Canal de envio das mensagens: "whatsappweb", "twilio", "callmebot" ou "telegram"
-WHATSAPP_PROVIDER = os.getenv("WHATSAPP_PROVIDER", "twilio").strip().lower()
+# Endereço do serviço whatsapp-web, que envia as mensagens.
 WHATSAPP_WEB_URL = os.getenv("WHATSAPP_WEB_URL", "http://127.0.0.1:3001").strip().rstrip("/")
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-CALLMEBOT_PHONE = os.getenv("CALLMEBOT_PHONE", "").strip()
-CALLMEBOT_APIKEY = os.getenv("CALLMEBOT_APIKEY", "").strip()
-TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
-TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
-TWILIO_WHATSAPP_FROM = os.getenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886").strip()
-TWILIO_WHATSAPP_TO = os.getenv("TWILIO_WHATSAPP_TO", "").strip()
-
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
 
 GMAIL_CREDENTIALS_FILE = os.getenv("GMAIL_CREDENTIALS_FILE", "credentials.json").strip()
 GMAIL_TOKEN_FILE = os.getenv("GMAIL_TOKEN_FILE", "token.json").strip()

@@ -53,7 +53,9 @@ def health():
     return jsonify({"ok": True})
 
 
-@app.get("/run-once")
+# POST, e não GET: a rota envia mensagens. Com GET, abrir o link no navegador,
+# uma pré-visualização ou um robô de links já dispararia o envio.
+@app.post("/run-once")
 def run_once():
     try:
         result = process_once()
@@ -73,6 +75,6 @@ def loop_forever():
 
 
 if __name__ == "__main__":
-    print("1) Teste manual: abra http://127.0.0.1:5000/run-once")
+    print("1) Teste manual: curl -X POST http://127.0.0.1:5000/run-once")
     print("2) Para loop automático, troque app.run() por loop_forever()")
     app.run(host="127.0.0.1", port=5000, debug=True)
